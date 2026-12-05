@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-// ProxyConfig — 1 proxy trong danh sách (lưu trong servers.json)
+// ProxyConfig — 1 proxy trong danh sách (lưu trong data.bin)
 type ProxyConfig struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`

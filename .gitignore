@@ -1,5 +1,6 @@
 # Runtime configuration (contains SSH/proxy credentials)
 servers.json
+servers.json.bak
 
 # Local binaries and build output
 ssh-monitor

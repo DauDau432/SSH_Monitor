@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test:
-    # App chỉ chạy trên Windows (setConsoleTitle, hộp thoại chọn file, icon exe)
+    # App chỉ chạy trên Windows (cửa sổ WebView2, hộp thoại chọn file, icon exe)
     runs-on: windows-latest
     defaults:
       run:

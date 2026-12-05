@@ -9,6 +9,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"math"
@@ -16,21 +17,19 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
-	"unsafe"
 
 	"github.com/gorilla/websocket"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/sys/windows"
 )
 
 //go:embed static
@@ -39,15 +38,15 @@ var staticFiles embed.FS
 // ========================== Constants ==========================
 
 const (
-	CollectInterval   = 1 * time.Second  // Chu kỳ thu thập metrics
-	BroadcastInterval = 1 * time.Second  // Chu kỳ đẩy dữ liệu WebSocket
-	SSHDialTimeout    = 10 * time.Second // Timeout kết nối SSH
-	CmdExecTimeout    = 8 * time.Second  // Timeout chạy lệnh
-	ReconnectDelay    = 10 * time.Second // Delay giữa các lần reconnect
-	WSPingInterval    = 30 * time.Second // Ping WebSocket clients
-	WSWriteTimeout    = 5 * time.Second  // Timeout ghi WebSocket
-	ServerPort        = ":8888"
-	ConfigFileName    = "servers.json"
+	CollectInterval      = 1 * time.Second  // Chu kỳ thu thập metrics
+	BroadcastInterval    = 1 * time.Second  // Chu kỳ đẩy dữ liệu WebSocket
+	SSHDialTimeout       = 10 * time.Second // Timeout kết nối SSH
+	CmdExecTimeout       = 8 * time.Second  // Timeout chạy lệnh
+	ReconnectDelay       = 10 * time.Second // Delay giữa các lần reconnect
+	WSPingInterval       = 30 * time.Second // Ping WebSocket clients
+	WSWriteTimeout       = 5 * time.Second  // Timeout ghi WebSocket
+	ServerPort           = ":8888"
+	LegacyConfigFileName = "servers.json" // bản cũ lưu chữ thường, giờ chỉ dùng để chuyển dữ liệu
 )
 
 // Script gộp — lấy toàn bộ metrics trong 1 lần gọi. Chạy bằng /bin/sh (shCmd) nên
@@ -110,7 +109,7 @@ type ServerConfig struct {
 	ProxyID  string `json:"proxy_id,omitempty"` // rỗng = kết nối trực tiếp
 }
 
-// ConfigFile — Cấu trúc file servers.json
+// ConfigFile — Toàn bộ dữ liệu app (lưu mã hóa trong data.bin)
 type ConfigFile struct {
 	Groups       []string       `json:"groups,omitempty"`
 	Servers      []ServerConfig `json:"servers"`
@@ -320,7 +319,7 @@ func (a *MonitorAgent) buildSSHConfig() (*ssh.ClientConfig, error) {
 	// Thử key-based auth trước
 	if a.config.KeyPath != "" {
 		keyPath := expandPath(a.config.KeyPath)
-		keyBytes, err := os.ReadFile(keyPath)
+		keyBytes, err := readKeyFile(keyPath)
 		if err == nil {
 			signer, err := ssh.ParsePrivateKey(keyBytes)
 			if err != nil && a.config.Password != "" {
@@ -1130,7 +1129,7 @@ func NewApp(configPath string) *App {
 
 // ========================== Config Management ==========================
 
-// LoadConfig — Đọc servers.json
+// LoadConfig — Đọc kho dữ liệu mã hóa (data.bin)
 func (app *App) LoadConfig() error {
 	app.configMu.Lock()
 	defer app.configMu.Unlock()
@@ -1145,9 +1144,11 @@ func (app *App) LoadConfig() error {
 		return fmt.Errorf("read config: %w", err)
 	}
 
-	if err := json.Unmarshal(data, &app.config); err != nil {
-		return fmt.Errorf("parse config: %w", err)
+	cfg, err := decodeConfig(data)
+	if err != nil {
+		return err
 	}
+	app.config = cfg
 
 	// Đảm bảo mỗi server có ID
 	for i := range app.config.Servers {
@@ -1177,30 +1178,21 @@ func (app *App) LoadConfig() error {
 	return nil
 }
 
-// SaveConfig — Ghi servers.json (thread-safe)
+// SaveConfig — Ghi kho dữ liệu (thread-safe)
 func (app *App) SaveConfig() error {
 	app.configMu.Lock()
 	defer app.configMu.Unlock()
 	return app.saveConfigLocked()
 }
 
-// saveConfigLocked — Ghi file (caller phải giữ configMu).
-// Ghi ra file tạm rồi rename để không bao giờ để lại servers.json bị cụt.
-// Quyền 0600 vì file chứa mật khẩu SSH/proxy.
+// saveConfigLocked — Mã hóa rồi ghi file (caller phải giữ configMu).
+// Ghi ra file tạm rồi rename để không bao giờ để lại file bị cụt.
 func (app *App) saveConfigLocked() error {
-	data, err := json.MarshalIndent(app.config, "", "  ")
+	data, err := encodeConfig(app.config)
 	if err != nil {
-		return fmt.Errorf("marshal config: %w", err)
-	}
-	tmp := app.configPath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, app.configPath); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeFileAtomic(app.configPath, data)
 }
 
 // ========================== Agent Lifecycle ==========================
@@ -2140,6 +2132,20 @@ func (app *App) SetupRoutes() http.Handler {
 	mux.HandleFunc("/api/sync/jobs/", app.handleSyncJobStatus)
 
 	// Settings API (read-only — đường dẫn file cố định cạnh exe)
+	mux.HandleFunc("/api/transfer/export", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			app.handleTransferExport(w, r)
+			return
+		}
+		httpError(w, "Method not allowed", http.StatusMethodNotAllowed)
+	})
+	mux.HandleFunc("/api/transfer/import", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			app.handleTransferImport(w, r)
+			return
+		}
+		httpError(w, "Method not allowed", http.StatusMethodNotAllowed)
+	})
 	mux.HandleFunc("/api/settings", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			app.handleGetSettings(w, r)
@@ -2147,6 +2153,8 @@ func (app *App) SetupRoutes() http.Handler {
 		}
 		httpError(w, "Method not allowed", http.StatusMethodNotAllowed)
 	})
+
+	mux.HandleFunc("/api/logs", app.handleLogs)
 
 	// Version & kiểm tra cập nhật
 	mux.HandleFunc("/api/version", app.handleVersion)
@@ -2213,22 +2221,6 @@ func isLoopbackHost(hostport string) bool {
 
 // ========================== Utility Functions ==========================
 
-// setConsoleTitle — Đặt tiêu đề cửa sổ terminal (hiện trên thanh title của cmd).
-// Windows: gọi SetConsoleTitleW của kernel32. Linux/macOS: gửi chuỗi escape OSC.
-func setConsoleTitle(title string) {
-	switch runtime.GOOS {
-	case "windows":
-		kernel32 := syscall.NewLazyDLL("kernel32.dll")
-		proc := kernel32.NewProc("SetConsoleTitleW")
-		p, err := syscall.UTF16PtrFromString(title)
-		if err == nil {
-			proc.Call(uintptr(unsafe.Pointer(p)))
-		}
-	default:
-		fmt.Printf("\033]0;%s\007", title)
-	}
-}
-
 // generateServerID — Tạo ID dạng số tự động tăng
 func (app *App) generateServerID() string {
 	app.configMu.Lock()
@@ -2276,10 +2268,18 @@ func extractPathID(path, prefix string) string {
 
 // handleGetSettings — GET /api/settings
 func (app *App) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	resp := map[string]string{"config_path": app.configPath}
+	// File servers.json cũ (chữ thường) còn sót sau khi chuyển dữ liệu → nhắc người dùng xóa
+	if bak := getLegacyConfigPath() + ".bak"; fileExists(bak) {
+		resp["legacy_backup"] = bak
+	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{
-		"config_path": app.configPath,
-	})
+	json.NewEncoder(w).Encode(resp)
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // httpError — Ghi lỗi HTTP JSON
@@ -2299,51 +2299,56 @@ func getBaseDir() string {
 	return dir
 }
 
-// getConfigPath — Đường dẫn servers.json (cố định cạnh file exe)
-func getConfigPath() string {
-	return filepath.Join(getBaseDir(), ConfigFileName)
-}
-
-// ensureConfigFileExists — Tạo file servers.json rỗng nếu chưa tồn tại
-func ensureConfigFileExists(path string) error {
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		emptyConfig := ConfigFile{
-			Groups:       []string{},
-			Servers:      []ServerConfig{},
-			NextServerID: 1,
-		}
-		data, _ := json.MarshalIndent(emptyConfig, "", "  ")
-		// Tạo thư mục cha nếu cần
-		dir := filepath.Dir(path)
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			return fmt.Errorf("cannot create directory %s: %w", dir, err)
-		}
-		return os.WriteFile(path, data, 0600)
-	}
-	return nil
+// getLegacyConfigPath — servers.json của bản cũ (cạnh file exe), chỉ dùng để chuyển dữ liệu
+func getLegacyConfigPath() string {
+	return filepath.Join(getBaseDir(), LegacyConfigFileName)
 }
 
 // ========================== Main ==========================
 
 func main() {
+	// Không có console → log ghi vào bộ nhớ để xem ở mục Logs (vẫn in ra stderr khi chạy go run)
+	log.SetOutput(io.MultiWriter(appLogs, os.Stderr))
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 
-	// Đặt tiêu đề cửa sổ terminal: SSH Monitor vX.X.X
-	setConsoleTitle("SSH Monitor v" + AppVersion)
+	// Mở app lần 2 → đưa cửa sổ đang chạy lên trước thay vì chạy thêm bản nữa
+	if !acquireSingleInstance() {
+		if !focusExistingWindow() {
+			messageBox("SSH Monitor đang chạy.", windows.MB_OK|windows.MB_ICONINFORMATION)
+		}
+		return
+	}
 
-	configPath := getConfigPath()
-	// Đảm bảo file servers.json tồn tại
-	if err := ensureConfigFileExists(configPath); err != nil {
-		log.Printf("Cannot create config file: %v", err)
+	configPath, err := getDataPath()
+	if err != nil {
+		fatal("Không xác định được thư mục AppData: %v", err)
+	}
+	// Bản cũ lưu servers.json chữ thường cạnh exe → chuyển sang kho mã hóa
+	legacyPath := getLegacyConfigPath()
+	if migrated, err := migrateLegacyConfig(legacyPath, configPath); err != nil {
+		fatal("Chuyển dữ liệu từ %s thất bại: %v", legacyPath, err)
+	} else if migrated {
+		log.Printf("Đã chuyển dữ liệu từ %s sang %s (file cũ đổi tên thành %s.bak)", legacyPath, configPath, LegacyConfigFileName)
 	}
 	app := NewApp(configPath)
 
 	// Load cấu hình server
 	// Không chạy tiếp với config rỗng: lần lưu đầu tiên sẽ ghi đè mất toàn bộ server
 	if err := app.LoadConfig(); err != nil {
-		log.Fatalf("Config error: %v — hãy sửa %s rồi chạy lại", err, configPath)
+		fatal("Config error: %v — file %s", err, configPath)
 	}
-	log.Printf("Loaded %d servers from %s", len(app.config.Servers), configPath)
+	log.Printf("SSH Monitor v%s — loaded %d servers from %s", AppVersion, len(app.config.Servers), configPath)
+
+	// Chỉ nghe local, không mở ra LAN. Giữ cổng cố định để dữ liệu trang (localStorage) không đổi;
+	// cổng bị chương trình khác chiếm thì dùng cổng ngẫu nhiên.
+	ln, err := net.Listen("tcp", "127.0.0.1"+ServerPort)
+	if err != nil {
+		log.Printf("Cổng %s đang bận (%v) → dùng cổng ngẫu nhiên", ServerPort, err)
+		if ln, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+			fatal("Không mở được cổng local: %v", err)
+		}
+	}
+	appURL := "http://" + ln.Addr().String()
 
 	// Khởi động WebSocket hub
 	go app.hub.Run()
@@ -2355,63 +2360,36 @@ func main() {
 	app.StartAllAgents()
 
 	// Setup HTTP server
-	handler := app.SetupRoutes()
 	server := &http.Server{
-		Addr:         "127.0.0.1" + ServerPort, // chỉ nghe local, không mở ra LAN
-		Handler:      handler,
+		Handler:      app.SetupRoutes(),
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 15 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
+	go func() {
+		if err := server.Serve(ln); err != nil && err != http.ErrServerClosed {
+			fatal("Server failed: %v", err)
+		}
+	}()
+	log.Printf("Server: %s", appURL)
 
-	// Graceful shutdown
+	w := newAppWindow(appURL, filepath.Dir(configPath))
+	if w == nil {
+		fatal("Không mở được cửa sổ app: máy thiếu Microsoft Edge WebView2 Runtime.\n\nTải tại: https://go.microsoft.com/fwlink/p/?LinkId=2124703")
+	}
+
+	// Ctrl+C khi chạy bằng go run → đóng cửa sổ, đi tiếp phần tắt bên dưới
 	go func() {
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-		sig := <-sigCh
-		log.Printf("\nReceived signal %v, shutting down...", sig)
-
-		close(app.stopCh)
-		app.StopAllAgents()
-		server.Close()
+		<-sigCh
+		w.Close()
 	}()
 
-	// Start server
-	fmt.Println()
-	fmt.Println("╔══════════════════════════════════════════════════╗")
-	fmt.Printf("║  %-48s║\n", "SSH Monitor — VPS Dashboard")
-	fmt.Printf("║  %-48s║\n", "URL: http://localhost"+ServerPort)
-	fmt.Printf("║  %-48s║\n", "Config: "+filepath.Base(configPath))
-	fmt.Printf("║  %-48s║\n", fmt.Sprintf("Monitoring: %d servers", len(app.config.Servers)))
-	fmt.Printf("║  %-48s║\n", "Press Ctrl+C to stop")
-	fmt.Println("╚══════════════════════════════════════════════════╝")
-	fmt.Println()
+	w.Run() // chạy tới khi đóng cửa sổ
 
-	// Tự động mở trình duyệt
-	go func() {
-		time.Sleep(1 * time.Second)
-		url := "http://localhost" + ServerPort
-		var err error
-		switch runtime.GOOS {
-		case "linux":
-			err = exec.Command("xdg-open", url).Start()
-		case "windows":
-			err = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-		case "darwin":
-			err = exec.Command("open", url).Start()
-		default:
-			err = fmt.Errorf("unsupported platform")
-		}
-		if err != nil {
-			log.Printf("Could not open browser automatically: %v", err)
-		} else {
-			log.Printf("Opened browser at %s", url)
-		}
-	}()
-
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("Server failed: %v", err)
-	}
-
-	log.Println("Server stopped gracefully")
+	log.Println("Window closed, shutting down...")
+	close(app.stopCh)
+	app.StopAllAgents()
+	server.Close()
 }

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // handlePickFile — POST /api/pick-file
@@ -53,6 +54,8 @@ $d.InitialDirectory = $env:PICK_START_DIR
 if ($d.ShowDialog($owner) -eq 'OK') { $d.FileName }`
 	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-STA", "-NonInteractive", "-Command", script)
 	cmd.Env = append(os.Environ(), "PICK_START_DIR="+startDir)
+	// App build dạng windowsgui → không để PowerShell bật cửa sổ console đen
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 
 	out, err := cmd.Output()
 	if err != nil {

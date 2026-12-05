@@ -40,9 +40,9 @@ func TestLocalOnly(t *testing.T) {
 	}
 }
 
-// File config hỏng phải báo lỗi (main sẽ dừng) thay vì chạy với config rỗng rồi ghi đè
+// File dữ liệu hỏng/lạ phải báo lỗi (main sẽ dừng) thay vì chạy với config rỗng rồi ghi đè
 func TestLoadConfigInvalidJSONKeepsFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "servers.json")
+	path := filepath.Join(t.TempDir(), DataFileName)
 	bad := []byte(`{"servers": [{"id": "1", "host": "1.2.3.4"},]}`)
 	if err := os.WriteFile(path, bad, 0600); err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestLoadConfigInvalidJSONKeepsFile(t *testing.T) {
 }
 
 func TestSaveConfigAtomic(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "servers.json")
+	path := filepath.Join(t.TempDir(), DataFileName)
 	app := NewApp(path)
 	app.config.Servers = []ServerConfig{{ID: "1", Host: "1.2.3.4", Port: 22}}
 	if err := app.SaveConfig(); err != nil {

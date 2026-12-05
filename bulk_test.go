@@ -9,7 +9,7 @@ import (
 )
 
 func newBulkTestApp(t *testing.T) *App {
-	app := NewApp(filepath.Join(t.TempDir(), "servers.json"))
+	app := NewApp(filepath.Join(t.TempDir(), DataFileName))
 	app.config.Groups = []string{"Default", "A", "B"}
 	app.config.Servers = []ServerConfig{
 		{ID: "1", Group: "A"}, {ID: "2", Group: "A"}, {ID: "3", Group: "B"},

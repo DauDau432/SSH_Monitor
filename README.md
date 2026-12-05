@@ -32,16 +32,18 @@ go mod download
 go run .
 ```
 
-Mở: <http://localhost:8888>
+Ứng dụng mở trong cửa sổ riêng (Microsoft Edge WebView2, có sẵn trên Windows 10/11), không cần trình duyệt. Log hoạt động xem ở mục **Logs** trên menu.
 
-Nếu `servers.json` chưa tồn tại, ứng dụng sẽ tự tạo file khi cần. Bạn cũng có thể thêm server trực tiếp từ giao diện.
+Lần đầu chạy, ứng dụng tự tạo kho dữ liệu rỗng; thêm server trực tiếp từ giao diện.
 
 ## Build
 
 ```powershell
-go build -o ssh-monitor.exe .
-.\ssh-monitor.exe
+go build -ldflags "-H=windowsgui" -o SSHMonitor.exe .
+.\SSHMonitor.exe
 ```
+
+`-H=windowsgui` để app chạy không kèm cửa sổ console. Mở `SSHMonitor.exe` lần nữa khi app đang chạy sẽ chỉ đưa cửa sổ cũ lên trước.
 
 Icon của file exe nằm trong `rsrc_windows_amd64.syso` (tạo từ `image/logo.png`), `go build` tự nhúng vào. Khi đổi logo, tạo lại bằng:
 
@@ -51,16 +53,20 @@ go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --manifest cli --i
 
 ## Dữ liệu và security
 
-`servers.json` lưu cấu hình kết nối, có thể gồm:
+Toàn bộ server, cụm và proxy (IP, port, user, mật khẩu, đường dẫn key, tài khoản proxy) lưu trong `%APPDATA%\SSH Monitor\data.bin`, mã hóa bằng Windows DPAPI theo tài khoản Windows đang dùng: mở bằng Notepad không đọc được, copy sang máy hoặc user khác cũng không giải mã được.
 
-- IP/hostname và port SSH
-- username/password
-- đường dẫn private key
-- proxy credentials
+Bản cũ lưu `servers.json` dạng thô cạnh file exe. Lần đầu chạy bản mới, dữ liệu được chuyển tự động vào `data.bin` và file cũ đổi tên thành `servers.json.bak` — kiểm tra app chạy ổn thì nên xóa file này vì nó vẫn chứa mật khẩu chưa mã hóa.
 
-File này sẽ tự tạo cấu trúc chuẩn khi chạy ứng dụng nếu nó chưa có.
+### Nhập / Xuất
 
-Ứng dụng chỉ lắng nghe trên `127.0.0.1:8888` và từ chối request từ IP khác, từ website lạ (kiểm tra `Origin`) hay qua DNS rebinding — chỉ truy cập được từ chính máy đang chạy, không dùng được qua LAN hay reverse proxy.
+**Cài đặt → Nhập / Xuất** gói toàn bộ dữ liệu (kèm nội dung SSH key) thành mã `SSHM1:...`, sao chép hoặc tải file `.sshm`, mang sang máy khác để nhập. Khi nhập, dữ liệu được gộp thêm; server trùng host + port + user sẽ bỏ qua.
+
+- **Có mật khẩu**: mã hóa AES-256-GCM, khóa sinh từ mật khẩu bằng Argon2id — không có mật khẩu thì không mở được.
+- **Để trống mật khẩu**: vẫn mã hóa nhưng khóa nằm sẵn trong app (mã nguồn mở), nên chỉ chống nhìn trộm; ai có SSH Monitor đều mở được. Chỉ gửi cho người tin tưởng.
+
+SSH key nhận được khi nhập lưu trong `%APPDATA%\SSH Monitor\keys\`, cũng mã hóa DPAPI.
+
+Ứng dụng chỉ lắng nghe trên `127.0.0.1:8888` (cổng bận thì dùng cổng ngẫu nhiên) và từ chối request từ IP khác, từ website lạ (kiểm tra `Origin`) hay qua DNS rebinding — chỉ truy cập được từ chính máy đang chạy, không dùng được qua LAN hay reverse proxy.
 
 Ứng dụng hiện dùng `ssh.InsecureIgnoreHostKey()` và không xác minh host key, nên chỉ kết nối tới máy đích qua network tin cậy.
 

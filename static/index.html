@@ -315,8 +315,9 @@
         }
 
         /* Phiên bản + thông báo cập nhật + liên hệ (góc phải topbar) */
+        /* Phiên bản đã hiện trên thanh tiêu đề cửa sổ → chip chỉ hiện khi có bản mới */
         .app-version-chip {
-            display: inline-flex;
+            display: none;
             align-items: center;
             gap: 6px;
             padding: 5px 10px;
@@ -331,6 +332,7 @@
             cursor: default;
         }
         .app-version-chip.has-update {
+            display: inline-flex;
             color: #fbbf24;
             border-color: rgba(251, 191, 36, 0.5);
             background-color: rgba(251, 191, 36, 0.1);
@@ -544,6 +546,31 @@
         .workbench-content {
             padding: 20px 24px;
             flex: 1;
+        }
+
+        /* Trang LOGS */
+        .logs-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+        }
+        .logs-pane {
+            height: calc(100vh - 150px);
+            overflow-y: auto;
+            padding: 12px 14px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-crisp);
+            border-radius: 8px;
+            font-family: var(--font-mono);
+            font-size: 0.75rem;
+            line-height: 1.6;
+            color: var(--text-primary);
+            white-space: pre-wrap;
+            word-break: break-all;
         }
 
         /* Trang SETTINGS: sidebar trái + nội dung phải */
@@ -1583,6 +1610,12 @@
                         <span>Cài Đặt</span>
                     </div>
                 </div>
+                <div class="nav-link-btn" id="nav-btn-logs" onclick="switchViewTab('logs')">
+                    <div class="nav-link-left">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                        <span>Logs</span>
+                    </div>
+                </div>
             </nav>
 
             <!-- Sidebar Footer Removed as requested -->
@@ -1847,11 +1880,11 @@
         /* App State with Tab Persistence */
         function getInitialTab() {
             const hash = window.location.hash.replace('#', '').trim();
-            if (['servers', 'manage-servers', 'clusters', 'sync', 'settings'].includes(hash)) {
+            if (['servers', 'manage-servers', 'clusters', 'sync', 'settings', 'logs'].includes(hash)) {
                 return hash;
             }
             const saved = localStorage.getItem('wb_active_tab');
-            if (['servers', 'manage-servers', 'clusters', 'sync', 'settings'].includes(saved)) {
+            if (['servers', 'manage-servers', 'clusters', 'sync', 'settings', 'logs'].includes(saved)) {
                 return saved;
             }
             return 'servers';
@@ -1924,6 +1957,7 @@
 
             if (info && info.has_update) {
                 chip.classList.add('has-update');
+                textEl.textContent = 'Bản mới v' + (info.latest_version || '?');
                 const target = info.release_url || info.commit_url || info.repo_url || '';
                 chip.title = 'Có bản mới: v' + (info.latest_version || '?') + ' — bấm để xem trên GitHub';
                 chip.style.cursor = 'pointer';
@@ -2057,12 +2091,17 @@
                 dashControls.style.display = 'none';
                 searchBox.style.display = 'none';
                 dashActions.style.display = 'none';
+            } else if (tab === 'logs') {
+                titleTag.textContent = 'LOGS';
+                dashControls.style.display = 'none';
+                searchBox.style.display = 'none';
+                dashActions.style.display = 'none';
             }
         }
 
         /* Switch Sidebar Tab */
         window.switchViewTab = function(tab, updateHistory = true) {
-            if (!['servers', 'manage-servers', 'clusters', 'sync', 'settings'].includes(tab)) tab = 'servers';
+            if (!['servers', 'manage-servers', 'clusters', 'sync', 'settings', 'logs'].includes(tab)) tab = 'servers';
             currentView = tab;
             localStorage.setItem('wb_active_tab', tab);
 
@@ -2077,6 +2116,7 @@
             document.getElementById('nav-btn-clusters').classList.toggle('active', tab === 'clusters');
             document.getElementById('nav-btn-sync').classList.toggle('active', tab === 'sync');
             document.getElementById('nav-btn-settings').classList.toggle('active', tab === 'settings');
+            document.getElementById('nav-btn-logs').classList.toggle('active', tab === 'logs');
 
             updateTopbarForTab(tab);
             renderViewContent();
@@ -2084,7 +2124,7 @@
 
         window.addEventListener('hashchange', () => {
             const hash = window.location.hash.replace('#', '').trim();
-            if (hash && hash !== currentView && ['servers', 'manage-servers', 'clusters', 'sync', 'settings'].includes(hash)) {
+            if (hash && hash !== currentView && ['servers', 'manage-servers', 'clusters', 'sync', 'settings', 'logs'].includes(hash)) {
                 switchViewTab(hash, false);
             }
         });
@@ -2184,6 +2224,8 @@
                 renderSyncView(area);
             } else if (currentView === 'settings') {
                 renderSettingsView(area);
+            } else if (currentView === 'logs') {
+                renderLogsView(area);
             } else {
                 renderClustersView(area);
             }
@@ -3609,12 +3651,67 @@
         /* ============================================================
            VIEW 4: SETTINGS (Cài đặt hệ thống + Quản lý Proxy)
            ============================================================ */
+        /* ============================================================
+           VIEW: LOGS — log của app (bản app không còn cửa sổ console)
+           ============================================================ */
+        let logsLines = [], logsSeq = 0, logsTimer = null;
+
+        function renderLogsView(area) {
+            if (logsTimer) clearInterval(logsTimer);
+            logsLines = [];
+            logsSeq = 0;
+            area.innerHTML = `
+                <div class="logs-toolbar">
+                    <span>Log hoạt động của app — giữ 1000 dòng gần nhất, xóa khi tắt app.</span>
+                    <button class="btn-modal-cancel" onclick="copyLogs()">Sao chép log</button>
+                </div>
+                <div class="logs-pane" id="logs-pane"></div>`;
+            fetchLogs();
+            logsTimer = setInterval(() => {
+                if (currentView !== 'logs') { clearInterval(logsTimer); logsTimer = null; return; }
+                fetchLogs();
+            }, 2000);
+        }
+
+        async function fetchLogs() {
+            const pane = document.getElementById('logs-pane');
+            if (!pane) return;
+            try {
+                const res = await fetch('/api/logs?after=' + logsSeq);
+                const data = await res.json();
+                // Trang đã render lại trong lúc chờ → bỏ kết quả cũ
+                if (document.getElementById('logs-pane') !== pane) return;
+                const lines = data.lines || [];
+                if (lines.length) {
+                    logsSeq = lines[lines.length - 1].seq;
+                    logsLines = logsLines.concat(lines.map(l => l.text)).slice(-1000);
+                } else if (logsLines.length) {
+                    return;
+                }
+                const atBottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 40;
+                pane.textContent = logsLines.length ? logsLines.join('\n') : 'Chưa có log.';
+                if (atBottom) pane.scrollTop = pane.scrollHeight;
+            } catch (e) {
+                console.error('Fetch logs err:', e);
+            }
+        }
+
+        window.copyLogs = async function() {
+            try {
+                await navigator.clipboard.writeText(logsLines.join('\n'));
+                showToast('Đã sao chép log');
+            } catch (e) {
+                showToast('Không sao chép được log');
+            }
+        };
+
         async function renderSettingsView(area) {
-            let configPath = '';
+            let configPath = '', legacyBackup = '';
             try {
                 const res = await fetch('/api/settings?t=' + Date.now());
                 const data = await res.json();
                 configPath = data.config_path || '';
+                legacyBackup = data.legacy_backup || '';
             } catch(e) {}
             await fetchProxies();
 
@@ -3678,6 +3775,10 @@
                             <span>Proxy</span>
                             <span class="count-badge" style="margin-left: auto;">${proxyList.length}</span>
                         </button>
+                        <button class="settings-nav-item" data-section="transfer" onclick="switchSettingsSection('transfer')">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                            <span>Nhập / Xuất</span>
+                        </button>
                         <button class="settings-nav-item" data-section="about" onclick="switchSettingsSection('about')">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
                             <span>Về ứng dụng</span>
@@ -3696,13 +3797,18 @@
 
                             <div class="table-container" style="margin-bottom: 24px;">
                                 <div style="padding: 24px;">
-                                    <label class="field-label" style="display: block; margin-bottom: 6px; color: #e2e8f0; font-size: 0.82rem; font-weight: 600; letter-spacing: 0.03em;">FILE CẤU HÌNH (servers.json)</label>
+                                    <label class="field-label" style="display: block; margin-bottom: 6px; color: #e2e8f0; font-size: 0.82rem; font-weight: 600; letter-spacing: 0.03em;">DỮ LIỆU (MÃ HÓA)</label>
                                     <div style="font-size: 0.82rem;">
                                         <code style="color: #fdba74; background: rgba(148,163,184,0.12); padding: 6px 10px; border-radius: 4px; font-family: var(--font-mono); font-size: 0.78rem; display: inline-block; word-break: break-all;">${escapeHTML(configPath)}</code>
                                     </div>
                                     <div style="margin-top: 8px; font-size: 0.78rem; color: #94a3b8;">
-                                        Danh sách server, group và <strong style="color:#e2e8f0;">proxy</strong> đều lưu trong file này. Nếu chưa có, hệ thống tự tạo file rỗng chuẩn cấu trúc khi khởi động.
+                                        Danh sách server, cụm và <strong style="color:#e2e8f0;">proxy</strong> lưu trong file này, mã hóa theo tài khoản Windows đang dùng — mở bằng Notepad hay copy sang máy khác đều không đọc được. Muốn chuyển sang máy khác hoặc chia sẻ, dùng mục <strong style="color:#e2e8f0;">Nhập / Xuất</strong>.
                                     </div>
+                                    ${legacyBackup ? `
+                                    <div style="margin-top: 14px; padding: 10px 12px; border-radius: 6px; background: rgba(234,179,8,0.1); border: 1px solid rgba(234,179,8,0.35); font-size: 0.78rem; color: #fde68a; line-height: 1.6;">
+                                        ⚠ Dữ liệu cũ đã được chuyển vào kho mã hóa. File bản sao dạng thô vẫn còn (chứa mật khẩu chưa mã hóa) — kiểm tra app chạy ổn thì nên xóa:
+                                        <code style="display: block; margin-top: 4px; color: #fdba74; font-family: var(--font-mono); word-break: break-all;">${escapeHTML(legacyBackup)}</code>
+                                    </div>` : ''}
                                 </div>
                             </div>
                         </section>
@@ -3737,6 +3843,55 @@
 
                             <div style="margin-top: 14px; font-size: 0.78rem; color: #94a3b8; line-height: 1.6;">
                                 💡 Gán proxy cho từng server trong modal <strong style="color:#e2e8f0;">Thêm/Sửa Server</strong> → ô "Proxy kết nối". Server không gán proxy sẽ kết nối trực tiếp. Xóa proxy sẽ tự gỡ khỏi các server đang dùng (về kết nối trực tiếp).
+                            </div>
+                        </section>
+
+                        <section data-section="transfer" hidden>
+                            <div class="table-title-bar">
+                                <h3>
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: #94a3b8;"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                                    <span>Nhập / Xuất Dữ Liệu</span>
+                                </h3>
+                            </div>
+
+                            <div class="table-container" style="margin-bottom: 18px;">
+                                <div style="padding: 20px 24px;">
+                                    <label class="field-label" style="color: #e2e8f0; font-size: 0.82rem; letter-spacing: 0.03em;">XUẤT DỮ LIỆU</label>
+                                    <div style="font-size: 0.78rem; color: #94a3b8; margin-bottom: 12px; line-height: 1.6;">
+                                        Gói toàn bộ <strong style="color:#e2e8f0;">${serverConfigs.length} server</strong>, cụm và proxy (kèm mật khẩu, SSH key) thành một mã mã hóa — chỉ SSH Monitor đọc được. Gửi mã hoặc file cho máy khác rồi dùng mục Nhập bên dưới.
+                                    </div>
+                                    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                                        <input type="password" id="xfer-export-pw" class="modal-input" style="max-width: 320px;" placeholder="Mật khẩu (để trống = không đặt)" autocomplete="new-password">
+                                        <button class="btn-create-server" onclick="exportTransfer()">Tạo mã xuất</button>
+                                    </div>
+                                    <div id="xfer-export-result" hidden style="margin-top: 14px;">
+                                        <div id="xfer-export-note" style="font-size: 0.78rem; margin-bottom: 8px; line-height: 1.6;"></div>
+                                        <textarea id="xfer-export-code" class="modal-input" readonly rows="4" style="font-family: var(--font-mono); font-size: 0.72rem; resize: vertical; word-break: break-all;"></textarea>
+                                        <div style="display: flex; gap: 10px; margin-top: 10px;">
+                                            <button class="btn-modal-save" onclick="copyTransferCode()">Sao chép mã</button>
+                                            <button class="btn-modal-cancel" onclick="downloadTransferCode()">Tải file .sshm</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="table-container">
+                                <div style="padding: 20px 24px;">
+                                    <label class="field-label" style="color: #e2e8f0; font-size: 0.82rem; letter-spacing: 0.03em;">NHẬP DỮ LIỆU</label>
+                                    <div style="font-size: 0.78rem; color: #94a3b8; margin-bottom: 12px; line-height: 1.6;">
+                                        Dán mã <code style="color:#fdba74;">SSHM1:…</code> hoặc chọn file <code style="color:#fdba74;">.sshm</code>. Dữ liệu được <strong style="color:#e2e8f0;">gộp thêm</strong> vào danh sách hiện có — server trùng (cùng host, port, user) sẽ bỏ qua, không ghi đè.
+                                    </div>
+                                    <textarea id="xfer-import-code" class="modal-input" rows="4" placeholder="Dán mã SSHM1:... vào đây" oninput="resetTransferImport()" style="font-family: var(--font-mono); font-size: 0.72rem; resize: vertical; word-break: break-all;"></textarea>
+                                    <input type="file" id="xfer-import-file" accept=".sshm,.txt" hidden onchange="loadTransferFile(this)">
+                                    <div id="xfer-import-pw-row" hidden style="margin-top: 10px;">
+                                        <input type="password" id="xfer-import-pw" class="modal-input" style="max-width: 320px;" placeholder="Mã này có mật khẩu — nhập mật khẩu" autocomplete="off" onkeydown="if (event.key === 'Enter') previewTransfer()">
+                                    </div>
+                                    <div id="xfer-import-summary" hidden style="margin-top: 12px; font-size: 0.8rem; color: #e2e8f0; line-height: 1.6;"></div>
+                                    <div style="display: flex; gap: 10px; margin-top: 12px;">
+                                        <button class="btn-modal-cancel" onclick="document.getElementById('xfer-import-file').click()">Chọn file .sshm</button>
+                                        <button class="btn-modal-save" id="xfer-import-btn" onclick="previewTransfer()">Kiểm tra mã</button>
+                                    </div>
+                                </div>
                             </div>
                         </section>
 
@@ -3930,6 +4085,140 @@
                 sec.hidden = sec.dataset.section !== section;
             });
         }
+
+        /* ============================================================
+           NHẬP / XUẤT DỮ LIỆU
+           ============================================================ */
+        async function postTransfer(path, body) {
+            const res = await fetch(path, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Lỗi không xác định');
+            return data;
+        }
+
+        window.exportTransfer = async function() {
+            const password = document.getElementById('xfer-export-pw').value;
+            try {
+                const d = await postTransfer('/api/transfer/export', { password });
+                document.getElementById('xfer-export-code').value = d.code;
+                document.getElementById('xfer-export-note').innerHTML =
+                    `Đã tạo mã cho <strong>${d.servers} server</strong>, ${d.groups} cụm, ${d.proxies} proxy. ` +
+                    (d.password
+                        ? '<span style="color:#86efac;">🔒 Có mật khẩu — gửi mật khẩu cho người nhận qua kênh khác.</span>'
+                        : '<span style="color:#fde68a;">⚠ Không có mật khẩu — ai có app SSH Monitor cũng mở được, chỉ gửi cho người tin tưởng.</span>');
+                document.getElementById('xfer-export-result').hidden = false;
+            } catch (err) {
+                showToast(err.message);
+            }
+        };
+
+        /* Chạy trong cửa sổ app (WebView2): link ra ngoài (GitHub, Telegram...) mở bằng trình duyệt mặc định */
+        if (typeof window.openExternal === 'function') {
+            const externalURL = u => {
+                try {
+                    const url = new URL(u, location.href);
+                    return url.origin !== location.origin && /^https?:$/.test(url.protocol) ? url.href : '';
+                } catch (e) { return ''; }
+            };
+            const openInApp = window.open.bind(window);
+            window.open = function(u, ...rest) {
+                const ext = externalURL(u);
+                if (ext) { window.openExternal(ext); return null; }
+                return openInApp(u, ...rest);
+            };
+            document.addEventListener('click', e => {
+                const a = e.target.closest && e.target.closest('a[href]');
+                const ext = a && externalURL(a.getAttribute('href'));
+                if (ext) { e.preventDefault(); window.openExternal(ext); }
+            }, true);
+        }
+
+        window.copyTransferCode = async function() {
+            const box = document.getElementById('xfer-export-code');
+            try {
+                await navigator.clipboard.writeText(box.value);
+            } catch (e) {
+                box.select();
+                document.execCommand('copy');
+            }
+            showToast('Đã sao chép mã');
+        };
+
+        window.downloadTransferCode = function() {
+            const code = document.getElementById('xfer-export-code').value;
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([code], { type: 'text/plain' }));
+            a.download = `ssh-monitor-${new Date().toISOString().slice(0, 10)}.sshm`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        };
+
+        window.loadTransferFile = function(input) {
+            const file = input.files[0];
+            input.value = '';
+            if (!file) return;
+            file.text().then(text => {
+                document.getElementById('xfer-import-code').value = text.trim();
+                resetTransferImport();
+                previewTransfer();
+            });
+        };
+
+        /* Mã thay đổi → quay về bước "Kiểm tra mã" */
+        window.resetTransferImport = function() {
+            document.getElementById('xfer-import-summary').hidden = true;
+            document.getElementById('xfer-import-pw-row').hidden = true;
+            document.getElementById('xfer-import-pw').value = '';
+            const btn = document.getElementById('xfer-import-btn');
+            btn.textContent = 'Kiểm tra mã';
+            btn.onclick = previewTransfer;
+        };
+
+        window.previewTransfer = async function() {
+            const code = document.getElementById('xfer-import-code').value.trim();
+            if (!code) { showToast('Chưa dán mã hoặc chọn file'); return; }
+            const pwRow = document.getElementById('xfer-import-pw-row');
+            const pwInput = document.getElementById('xfer-import-pw');
+            try {
+                const d = await postTransfer('/api/transfer/import', { code, password: pwInput.value, preview: true });
+                if (d.needs_password) {
+                    pwRow.hidden = false;
+                    pwInput.focus();
+                    showToast('Mã này có mật khẩu, hãy nhập mật khẩu');
+                    return;
+                }
+                const fresh = d.servers - d.duplicates;
+                const summary = document.getElementById('xfer-import-summary');
+                summary.innerHTML = `Mã chứa <strong>${d.servers} server</strong>, ${d.groups} cụm, ${d.proxies} proxy.` +
+                    (d.duplicates ? ` <span style="color:#94a3b8;">${d.duplicates} server đã có sẽ bỏ qua.</span>` : '') +
+                    `<br>Sẽ thêm <strong style="color:#86efac;">${fresh} server mới</strong>.`;
+                summary.hidden = false;
+                const btn = document.getElementById('xfer-import-btn');
+                btn.textContent = `Nhập ${fresh} server`;
+                btn.onclick = importTransfer;
+            } catch (err) {
+                showToast(err.message);
+            }
+        };
+
+        window.importTransfer = async function() {
+            const code = document.getElementById('xfer-import-code').value.trim();
+            const password = document.getElementById('xfer-import-pw').value;
+            try {
+                const d = await postTransfer('/api/transfer/import', { code, password });
+                showToast(`Đã nhập ${d.servers_added} server` +
+                    (d.groups_added ? `, ${d.groups_added} cụm` : '') +
+                    (d.proxies_added ? `, ${d.proxies_added} proxy` : ''));
+                await fetchGroups();
+                await refreshServerConfigs();
+            } catch (err) {
+                showToast(err.message);
+            }
+        };
 
         /* ============================================================
            PROXY MODAL HANDLERS
