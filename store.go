@@ -1,8 +1,8 @@
 // ===========================================================================
 // SSH Monitor — Kho dữ liệu mã hóa
-// Toàn bộ server/group/proxy lưu trong %APPDATA%\SSH Monitor\data.bin,
-// mã hóa bằng Windows DPAPI (gắn với tài khoản Windows đang dùng): mở bằng
-// Notepad chỉ thấy ký tự rác, copy sang máy hay user khác cũng không giải mã được.
+// Toàn bộ server/group/proxy lưu trong data.bin, mã hóa bằng protectData:
+// Windows dùng DPAPI (store_windows.go), iOS dùng AES-GCM với khóa trong Keychain
+// (store_ios.go). Mở file chỉ thấy ký tự rác, copy sang máy khác cũng không giải mã được.
 // ===========================================================================
 
 package main
@@ -13,9 +13,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"unsafe"
-
-	"golang.org/x/sys/windows"
 )
 
 const (
@@ -35,13 +32,13 @@ func getDataPath() (string, error) {
 	return filepath.Join(dir, AppDataDirName, DataFileName), nil
 }
 
-// encodeConfig — ConfigFile → JSON → DPAPI, kèm magic ở đầu
+// encodeConfig — ConfigFile → JSON → mã hóa, kèm magic ở đầu
 func encodeConfig(cfg ConfigFile) ([]byte, error) {
 	plain, err := json.Marshal(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("marshal config: %w", err)
 	}
-	sealed, err := dpapiProtect(plain)
+	sealed, err := protectData(plain)
 	if err != nil {
 		return nil, fmt.Errorf("mã hóa dữ liệu: %w", err)
 	}
@@ -54,9 +51,9 @@ func decodeConfig(data []byte) (ConfigFile, error) {
 	if !bytes.HasPrefix(data, dataMagic) {
 		return cfg, fmt.Errorf("không phải file dữ liệu SSH Monitor")
 	}
-	plain, err := dpapiUnprotect(data[len(dataMagic):])
+	plain, err := unprotectData(data[len(dataMagic):])
 	if err != nil {
-		return cfg, fmt.Errorf("không giải mã được dữ liệu (file của tài khoản Windows/máy khác?): %w", err)
+		return cfg, fmt.Errorf("không giải mã được dữ liệu (file của tài khoản/máy khác?): %w", err)
 	}
 	if err := json.Unmarshal(plain, &cfg); err != nil {
 		return cfg, fmt.Errorf("parse config: %w", err)
@@ -110,34 +107,4 @@ func migrateLegacyConfig(legacyPath, dataPath string) (bool, error) {
 		return true, fmt.Errorf("đã chuyển dữ liệu nhưng không đổi tên được %s: %w", legacyPath, err)
 	}
 	return true, nil
-}
-
-// ========================== Windows DPAPI ==========================
-
-func dpapiProtect(plain []byte) ([]byte, error) {
-	return dpapiCall(plain, true)
-}
-
-func dpapiUnprotect(sealed []byte) ([]byte, error) {
-	return dpapiCall(sealed, false)
-}
-
-func dpapiCall(in []byte, protect bool) ([]byte, error) {
-	if len(in) == 0 {
-		return nil, fmt.Errorf("dữ liệu rỗng")
-	}
-	inBlob := windows.DataBlob{Size: uint32(len(in)), Data: &in[0]}
-	var out windows.DataBlob
-	var err error
-	if protect {
-		name, _ := windows.UTF16PtrFromString("SSH Monitor")
-		err = windows.CryptProtectData(&inBlob, name, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
-	} else {
-		err = windows.CryptUnprotectData(&inBlob, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
-	return bytes.Clone(unsafe.Slice(out.Data, out.Size)), nil
 }

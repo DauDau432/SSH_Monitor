@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
     <title>Terminal — SSH Monitor</title>
     <link rel="icon" type="image/png" href="/logo.png">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
@@ -31,8 +31,8 @@
         }
         .term-bar .dot.offline { background: #ef4444; box-shadow: 0 0 6px rgba(239,68,68,0.7); }
         .term-bar .dot.connecting { background: #eab308; box-shadow: 0 0 6px rgba(234,179,8,0.7); }
-        .term-bar #term-title { font-weight: 700; }
-        .term-bar #term-status { color: #94a3b8; margin-left: auto; }
+        .term-bar #term-title { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .term-bar #term-status { color: #94a3b8; margin-left: auto; white-space: nowrap; }
 
         #terminal-container {
             flex: 1 1 auto;
@@ -40,15 +40,53 @@
             min-height: 0;
         }
         #terminal-container .xterm { height: 100%; }
+
+        /* Bản iOS: nút quay lại + hàng phím mà bàn phím iPhone không có */
+        .term-back {
+            background: none; border: none; color: #22d3ee;
+            font: inherit; font-size: 1.3rem; line-height: 1; font-weight: 700; cursor: pointer; padding: 4px 10px; margin: -4px -4px -4px -12px;
+        }
+        .term-keys {
+            flex: 0 0 auto;
+            display: flex;
+            gap: 6px;
+            padding: 6px 8px;
+            overflow-x: auto;
+            background: #0e1422;
+            border-top: 1px solid #232d42;
+        }
+        .term-keys button {
+            flex: 1 0 auto;
+            min-width: 44px;
+            padding: 8px 10px;
+            border-radius: 6px;
+            border: 1px solid #232d42;
+            background: #141c2c;
+            color: #e2e8f0;
+            font: inherit;
+            font-size: 0.85rem;
+        }
+        .term-keys button.on { border-color: #22d3ee; color: #22d3ee; }
+        [hidden] { display: none !important; }
     </style>
 </head>
 <body>
     <div class="term-bar">
+        <button class="term-back" id="term-back" title="Quay lại" hidden>‹</button>
         <span class="dot connecting" id="term-dot"></span>
         <span id="term-title">Terminal</span>
         <span id="term-status">Đang kết nối…</span>
     </div>
     <div id="terminal-container"></div>
+    <div class="term-keys" id="term-keys" hidden>
+        <button data-key="esc">Esc</button>
+        <button data-key="tab">Tab</button>
+        <button data-key="ctrl" id="key-ctrl">Ctrl</button>
+        <button data-key="up">↑</button>
+        <button data-key="down">↓</button>
+        <button data-key="left">←</button>
+        <button data-key="right">→</button>
+    </div>
 
     <script>
     (() => {
@@ -135,11 +173,61 @@
             ws.onerror = () => setStatus('Lỗi kết nối', 'offline');
         }
 
-        term.onData((data) => {
+        function sendInput(data) {
             if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({ type: 'input', data }));
             }
+        }
+
+        // Ctrl trên iOS: bấm nút Ctrl rồi gõ một chữ → gửi Ctrl+chữ đó (vd. Ctrl+C)
+        let ctrlArmed = false;
+        const ctrlBtn = document.getElementById('key-ctrl');
+        term.onData((data) => {
+            if (ctrlArmed && /^[a-z]$/i.test(data)) {
+                data = String.fromCharCode(data.toUpperCase().charCodeAt(0) & 31);
+                ctrlArmed = false;
+                ctrlBtn.classList.remove('on');
+            }
+            sendInput(data);
         });
+
+        if (window.sshmPlatform === 'ios') {
+            const back = document.getElementById('term-back');
+            back.hidden = false;
+            back.onclick = () => { closed = true; history.length > 1 ? history.back() : location.href = '/#manage-servers'; };
+
+            const keys = document.getElementById('term-keys');
+            keys.hidden = false;
+            const KEY_SEQ = { esc: '\x1b', tab: '\t', up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D' };
+            const pressKey = e => {
+                e.preventDefault();
+                const btn = e.target.closest('button');
+                if (!btn) return;
+                if (btn.dataset.key === 'ctrl') {
+                    ctrlArmed = !ctrlArmed;
+                    ctrlBtn.classList.toggle('on', ctrlArmed);
+                } else {
+                    sendInput(KEY_SEQ[btn.dataset.key]);
+                }
+                term.focus();
+            };
+            // Chặn mousedown/touchstart để bàn phím đang mở không bị đóng khi bấm phím phụ
+            keys.addEventListener('mousedown', e => e.preventDefault());
+            keys.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+            keys.addEventListener('touchend', pressKey);
+            keys.addEventListener('click', pressKey);
+
+            // Bàn phím iOS che mất phần dưới → co trang theo vùng còn nhìn thấy
+            if (window.visualViewport) {
+                visualViewport.addEventListener('resize', () => {
+                    document.body.style.height = visualViewport.height + 'px';
+                    window.scrollTo(0, 0);
+                    fitAddon.fit();
+                    sendResize();
+                });
+            }
+            fitAddon.fit();
+        }
 
         // Resize terminal khi đổi kích thước cửa sổ
         let resizeTimer = null;

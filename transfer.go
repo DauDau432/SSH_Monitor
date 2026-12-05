@@ -44,7 +44,7 @@ var (
 	errBadCode       = errors.New("mã không hợp lệ hoặc bị thiếu/hỏng")
 )
 
-// keyFileMagic — Đầu file SSH key do app tự lưu (mã hóa DPAPI) khi nhập dữ liệu
+// keyFileMagic — Đầu file SSH key do app tự lưu (đã mã hóa) khi nhập dữ liệu
 var keyFileMagic = []byte("SSHM-KEY1\n")
 
 type transferServer struct {
@@ -176,23 +176,45 @@ func newGCM(key []byte) (cipher.AEAD, error) {
 
 // ========================== SSH key file ==========================
 
-// readKeyFile — Đọc file SSH key; file do app lưu (DPAPI) thì giải mã
+// readKeyFile — Đọc file SSH key; file do app lưu (mã hóa) thì giải mã
 func readKeyFile(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil || !bytes.HasPrefix(data, keyFileMagic) {
 		return data, err
 	}
-	return dpapiUnprotect(data[len(keyFileMagic):])
+	return unprotectData(data[len(keyFileMagic):])
 }
 
-// writeImportedKey — Lưu key nhận được vào %APPDATA%\SSH Monitor\keys\<id>.key (mã hóa DPAPI)
+// writeImportedKey — Lưu key nhận được vào <thư mục dữ liệu>/keys/<id>.key (mã hóa)
 func (app *App) writeImportedKey(serverID, keyData string) (string, error) {
-	sealed, err := dpapiProtect([]byte(keyData))
+	sealed, err := protectData([]byte(keyData))
 	if err != nil {
 		return "", err
 	}
 	path := filepath.Join(filepath.Dir(app.configPath), "keys", serverID+".key")
 	return path, writeFileAtomic(path, append(append([]byte{}, keyFileMagic...), sealed...))
+}
+
+// handleUploadKey — POST /api/upload-key {"content": "..."}
+// Bản iOS không có hộp thoại chọn file kiểu Windows: trang đọc file key bằng <input type=file>
+// rồi gửi nội dung lên đây để lưu mã hóa trong keys/, trả về đường dẫn để điền vào ô key.
+func (app *App) handleUploadKey(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Content string `json:"content"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil || strings.TrimSpace(req.Content) == "" {
+		httpError(w, "File key rỗng hoặc không đọc được", http.StatusBadRequest)
+		return
+	}
+	id := make([]byte, 8)
+	rand.Read(id)
+	path, err := app.writeImportedKey(fmt.Sprintf("upload-%x", id), req.Content)
+	if err != nil {
+		httpError(w, "Lưu key thất bại: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"path": path})
 }
 
 // ========================== Xuất / Nhập ==========================

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
     <title>SSH Monitor — High-Performance VPS Monitor</title>
     <link rel="icon" type="image/png" href="/logo.png">
     <meta name="description" content="Crisp, high-contrast, agentless VPS monitoring & cluster management inspired by SSH Workbench">
@@ -1549,6 +1549,162 @@
             from { opacity: 0; transform: translateY(-8px); }
             to { opacity: 1; transform: translateY(0); }
         }
+        /* ============================================================
+           ĐIỆN THOẠI (bản iOS, hoặc cửa sổ hẹp): menu trái → thanh tab dưới,
+           bảng → thẻ. Bản iOS còn ẩn các mục chỉ dùng trên PC.
+           ============================================================ */
+        .platform-ios #nav-btn-sync { display: none; }
+
+        @media (max-width: 768px) {
+            .workbench-layout { display: block; }
+
+            .workbench-sidebar {
+                position: fixed;
+                top: auto;
+                bottom: 0;
+                left: 0;
+                right: 0;
+                width: auto;
+                min-width: 0;
+                height: auto;
+                border-right: none;
+                border-top: 1px solid var(--border-crisp);
+                z-index: 900;
+            }
+            .sidebar-brand,
+            .sidebar-section-heading,
+            .nav-link-btn .count-badge,
+            .nav-link-left span { display: none; }
+            .sidebar-nav-list {
+                flex-direction: row;
+                padding: 4px;
+                gap: 2px;
+                overflow: visible;
+            }
+            .nav-link-btn {
+                flex: 1;
+                min-width: 0;
+                flex-direction: column;
+                justify-content: center;
+                gap: 3px;
+                padding: 6px 2px;
+                font-size: 0.66rem;
+                border: none;
+            }
+            .nav-link-btn::after { content: attr(data-short); white-space: nowrap; }
+            .nav-link-btn svg { width: 20px; height: 20px; }
+            .nav-link-btn.active { background-color: transparent; color: var(--neon-cyan); }
+
+            .workbench-main { min-height: 100vh; padding-bottom: 64px; }
+            .workbench-topbar { padding: 8px 12px; flex-wrap: wrap; gap: 8px; }
+            .topbar-left-controls { flex-wrap: wrap; width: 100%; }
+            .topbar-search { width: auto; flex: 1; min-width: 140px; }
+            .topbar-search input, .modal-input, select, textarea { font-size: 16px; }
+            .topbar-right-actions:empty { display: none; }
+            .workbench-content { padding: 12px; }
+            .table-title-bar { flex-wrap: wrap; gap: 8px; }
+            .table-title-bar h3 { font-size: 1.05rem; flex-wrap: wrap; }
+
+            /* Bảng chung: cuộn ngang */
+            .table-container { overflow-x: auto; }
+            .wb-table th, .wb-table td { padding: 10px 12px; }
+
+            /* Dashboard + Quản lý Server + Group: mỗi dòng thành một thẻ */
+            .table-container:has(#dashboard-table, #manage-servers-table, #groups-mgmt-table) {
+                overflow: visible;
+                border: none;
+                background: transparent;
+            }
+            #dashboard-table, #manage-servers-table, #groups-mgmt-table,
+            #dashboard-table tbody, #manage-servers-table tbody, #groups-mgmt-table tbody { display: block; background: transparent; }
+            #dashboard-table thead, #manage-servers-table thead, #groups-mgmt-table thead { display: none; }
+            #dashboard-table tr, #manage-servers-table tr, #groups-mgmt-table tr {
+                position: relative;
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 10px 12px;
+                padding: 12px;
+                margin-bottom: 10px;
+                border: 1px solid var(--border-crisp);
+                border-radius: 10px;
+                background-color: var(--bg-card);
+            }
+            #manage-servers-table tr, #groups-mgmt-table tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            #dashboard-table tr.row-selected, #manage-servers-table tr.row-selected, #groups-mgmt-table tr.row-selected { border-color: rgba(6, 182, 212, 0.5); }
+            #dashboard-table td, #manage-servers-table td, #groups-mgmt-table td {
+                display: block;
+                padding: 0 !important;
+                border: none;
+                border-radius: 0 !important;
+                background: transparent !important;
+                min-width: 0;
+                width: auto !important;
+                overflow-wrap: anywhere;
+            }
+            #dashboard-table td[colspan], #manage-servers-table td[colspan], #groups-mgmt-table td[colspan] { grid-column: 1 / -1; text-align: center; }
+            #dashboard-table td::before, #manage-servers-table td::before {
+                display: block;
+                margin-bottom: 3px;
+                font-size: 0.68rem;
+                font-weight: 600;
+                text-transform: uppercase;
+                letter-spacing: 0.04em;
+                color: var(--text-muted);
+            }
+            .wb-table .actions-cell { position: absolute; top: 8px; right: 8px; }
+            .drag-cell { display: none !important; }
+            .metric-cell, .network-cell { min-width: 0; }
+            .metric-values { flex-wrap: wrap; gap: 2px 6px; }
+            .metric-subtext { font-size: 0.72rem; }
+
+            /* Dashboard: tên máy cả hàng, rồi 3 cột CPU/RAM/Disk, Mạng/IO/Uptime */
+            #dashboard-table td:nth-child(1) { grid-column: 1 / -1; padding-right: 40px !important; }
+            #dashboard-table td:nth-child(2)::before { content: 'CPU'; }
+            #dashboard-table td:nth-child(3)::before { content: 'RAM'; }
+            #dashboard-table td:nth-child(4)::before { content: 'Disk'; }
+            #dashboard-table td:nth-child(5)::before { content: 'Mạng'; }
+            #dashboard-table td:nth-child(6)::before { content: 'Disk I/O'; }
+            #dashboard-table td:nth-child(7)::before { content: 'Uptime'; }
+            #dashboard-table td:nth-child(5), #dashboard-table td:nth-child(6) { font-size: 0.78rem; }
+
+            /* Quản lý Server: ô chọn + tên ở hàng đầu, các thông tin còn lại 2 cột */
+            #manage-servers-table td.select-cell { position: absolute; top: 12px; left: 12px; }
+            #manage-servers-table td:nth-child(3) { grid-column: 1 / -1; padding: 0 40px 0 28px !important; }
+            #manage-servers-table td:nth-child(4)::before { content: 'Host'; }
+            #manage-servers-table td:nth-child(5) { grid-column: 1 / -1; }
+            #manage-servers-table td:nth-child(5)::before { content: 'Hệ điều hành'; }
+            #manage-servers-table td:nth-child(6) { grid-column: 1 / -1; }
+            #manage-servers-table td:nth-child(6)::before { content: 'CPU'; }
+            #manage-servers-table td:nth-child(7)::before { content: 'Port'; }
+            #manage-servers-table td:nth-child(8)::before { content: 'User'; }
+            #manage-servers-table td:nth-child(9)::before { content: 'Group'; }
+            #manage-servers-table td:nth-child(10)::before { content: 'Xác thực'; }
+            #manage-servers-table td:nth-child(11)::before { content: 'Proxy'; }
+            #manage-servers-table td .cpu-nowrap { white-space: normal; }
+
+            /* Group: một hàng gọn — ô chọn, tên, số máy */
+            #groups-mgmt-table tr { display: flex; align-items: center; gap: 12px; padding-right: 48px; }
+            #groups-mgmt-table td.select-cell { width: 20px !important; min-width: 20px; }
+            #groups-mgmt-table td:nth-child(3) { flex: 1; }
+            .wb-table .actions-cell .action-dropdown-menu { min-width: 160px; }
+            .menu-action-btn { padding: 11px 14px; font-size: 0.9rem; }
+
+            /* Cài đặt: menu con thành hàng cuộn ngang */
+            .settings-layout { flex-direction: column; gap: 12px; align-items: stretch; }
+            .settings-sidebar { width: auto; flex-direction: row; overflow-x: auto; padding: 6px; }
+            .settings-nav-item { white-space: nowrap; flex-shrink: 0; }
+            .settings-content { min-width: 0; width: 100%; }
+
+            .sync-layout { grid-template-columns: 1fr; }
+            .logs-toolbar { flex-wrap: wrap; }
+            .logs-pane { height: calc(100vh - 220px); }
+
+            /* Hộp thoại: gần toàn màn hình, các ô 2 cột xếp thành 1 cột */
+            .modal-overlay { padding: 10px; align-items: flex-start; overflow-y: auto; }
+            .modal-box { max-width: none !important; width: 100% !important; }
+            .form-row-2 { grid-template-columns: 1fr; }
+            .toast-shelf { top: auto; bottom: 80px; }
+        }
     </style>
     <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 </head>
@@ -1572,7 +1728,7 @@
             <!-- Sidebar Navigation: 3 Menu Chức năng -->
             <nav class="sidebar-nav-list">
                 <span class="sidebar-section-heading">Màn hình theo dõi</span>
-                <div class="nav-link-btn active" id="nav-btn-servers" onclick="switchViewTab('servers')">
+                <div class="nav-link-btn active" id="nav-btn-servers" data-short="Dashboard" onclick="switchViewTab('servers')">
                     <div class="nav-link-left">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
                         <span>Dashboard Live</span>
@@ -1580,7 +1736,7 @@
                 </div>
 
                 <span class="sidebar-section-heading" style="margin-top: 10px;">Quản trị hệ thống</span>
-                <div class="nav-link-btn" id="nav-btn-manage-servers" onclick="switchViewTab('manage-servers')">
+                <div class="nav-link-btn" id="nav-btn-manage-servers" data-short="Server" onclick="switchViewTab('manage-servers')">
                     <div class="nav-link-left">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
                         <span>Quản lý Server</span>
@@ -1588,7 +1744,7 @@
                     <span class="count-badge" id="sb-count-manage">0</span>
                 </div>
 
-                <div class="nav-link-btn" id="nav-btn-clusters" onclick="switchViewTab('clusters')">
+                <div class="nav-link-btn" id="nav-btn-clusters" data-short="Group" onclick="switchViewTab('clusters')">
                     <div class="nav-link-left">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                         <span>Quản lý Group</span>
@@ -1596,7 +1752,7 @@
                     <span class="count-badge" id="sb-count-groups">0</span>
                 </div>
 
-                <div class="nav-link-btn" id="nav-btn-sync" onclick="switchViewTab('sync')">
+                <div class="nav-link-btn" id="nav-btn-sync" data-short="Đồng bộ" onclick="switchViewTab('sync')">
                     <div class="nav-link-left">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="8 17 12 17"/><polyline points="8 13 16 13"/></svg>
                         <span>Đồng bộ File</span>
@@ -1604,13 +1760,13 @@
                 </div>
 
                 <span class="sidebar-section-heading" style="margin-top: 10px;">Hệ thống</span>
-                <div class="nav-link-btn" id="nav-btn-settings" onclick="switchViewTab('settings')">
+                <div class="nav-link-btn" id="nav-btn-settings" data-short="Cài đặt" onclick="switchViewTab('settings')">
                     <div class="nav-link-left">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                         <span>Cài Đặt</span>
                     </div>
                 </div>
-                <div class="nav-link-btn" id="nav-btn-logs" onclick="switchViewTab('logs')">
+                <div class="nav-link-btn" id="nav-btn-logs" data-short="Logs" onclick="switchViewTab('logs')">
                     <div class="nav-link-left">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
                         <span>Logs</span>
@@ -2949,7 +3105,8 @@
         /* Mở Web Terminal trong tab trình duyệt mới */
         window.openTerminal = function(id, label, host) {
             const url = `/terminal.html?id=${encodeURIComponent(id)}&label=${encodeURIComponent(label || '')}&host=${encodeURIComponent(host || '')}`;
-            window.open(url, '_blank');
+            if (window.sshmPlatform === 'ios') location.href = url; // iOS: không có cửa sổ mới, mở ngay trong app
+            else window.open(url, '_blank');
         };
 
         document.addEventListener('click', () => {
@@ -3802,7 +3959,7 @@
                                         <code style="color: #fdba74; background: rgba(148,163,184,0.12); padding: 6px 10px; border-radius: 4px; font-family: var(--font-mono); font-size: 0.78rem; display: inline-block; word-break: break-all;">${escapeHTML(configPath)}</code>
                                     </div>
                                     <div style="margin-top: 8px; font-size: 0.78rem; color: #94a3b8;">
-                                        Danh sách server, cụm và <strong style="color:#e2e8f0;">proxy</strong> lưu trong file này, mã hóa theo tài khoản Windows đang dùng — mở bằng Notepad hay copy sang máy khác đều không đọc được. Muốn chuyển sang máy khác hoặc chia sẻ, dùng mục <strong style="color:#e2e8f0;">Nhập / Xuất</strong>.
+                                        Danh sách server, cụm và <strong style="color:#e2e8f0;">proxy</strong> lưu trong file này, mã hóa ${window.sshmPlatform === 'ios' ? 'bằng khóa riêng của app trên iPhone này' : 'theo tài khoản Windows đang dùng'} — mở bằng Notepad hay copy sang máy khác đều không đọc được. Muốn chuyển sang máy khác hoặc chia sẻ, dùng mục <strong style="color:#e2e8f0;">Nhập / Xuất</strong>.
                                     </div>
                                     ${legacyBackup ? `
                                     <div style="margin-top: 14px; padding: 10px 12px; border-radius: 6px; background: rgba(234,179,8,0.1); border: 1px solid rgba(234,179,8,0.35); font-size: 0.78rem; color: #fde68a; line-height: 1.6;">
@@ -4150,9 +4307,11 @@
 
         window.downloadTransferCode = function() {
             const code = document.getElementById('xfer-export-code').value;
+            const name = `ssh-monitor-${new Date().toISOString().slice(0, 10)}.sshm`;
+            if (window.saveFile) return window.saveFile(name, code); // iOS: bảng chia sẻ
             const a = document.createElement('a');
             a.href = URL.createObjectURL(new Blob([code], { type: 'text/plain' }));
-            a.download = `ssh-monitor-${new Date().toISOString().slice(0, 10)}.sshm`;
+            a.download = name;
             a.click();
             setTimeout(() => URL.revokeObjectURL(a.href), 1000);
         };
@@ -4537,6 +4696,7 @@
 
         /* Mở hộp thoại chọn file của hệ điều hành (qua backend) để lấy đường dẫn tuyệt đối của SSH key */
         window.pickSSHKeyFile = async function() {
+            if (window.sshmPlatform === 'ios') return pickSSHKeyFileIOS();
             const btn = document.getElementById('btn-pick-key');
             const label = btn.querySelector('span');
             btn.disabled = true;
@@ -4553,6 +4713,30 @@
                 label.textContent = 'Chọn file';
             }
         };
+
+        /* iOS không có đường dẫn file: đọc nội dung key đã chọn rồi gửi lên lõi để lưu (mã hóa) trong app */
+        function pickSSHKeyFileIOS() {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.onchange = async () => {
+                const file = input.files[0];
+                if (!file) return;
+                try {
+                    const res = await fetch('/api/upload-key', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ content: await file.text() })
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) throw new Error(data.error || 'Không lưu được file key');
+                    document.getElementById('inp-srv-key').value = data.path;
+                    showToast('Đã nạp key ' + file.name);
+                } catch (err) {
+                    showToast(err.message);
+                }
+            };
+            input.click();
+        }
 
         window.togglePasswordVisibility = function() {
             const inp = document.getElementById('inp-srv-pass');

@@ -1,0 +1,100 @@
+name: iOS
+
+# Build file SSHMonitor.ipa (chưa ký — tự ký trên iPhone bằng công cụ ký chứng chỉ).
+# Không cần máy Mac: chạy trên máy macOS của GitHub. Tải IPA ở mục Artifacts của lần chạy;
+# khi xuất bản release, IPA được đính kèm vào release luôn.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build lõi Go (libsshcore.a)
+        run: ios/build-go.sh
+
+      - name: Tạo project Xcode
+        working-directory: ios
+        run: |
+          APP_VERSION=$(sed -n 's/^const AppVersion = "\(.*\)"/\1/p' ../version.go)
+          test -n "$APP_VERSION"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          APP_VERSION=$APP_VERSION xcodegen generate
+
+      - name: Build IPA (chưa ký)
+        working-directory: ios
+        run: |
+          xcodebuild -project SSHMonitor.xcodeproj -target SSHMonitor -configuration Release \
+            -sdk iphoneos SYMROOT="$PWD/build/sym" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          rm -rf build/Payload && mkdir -p build/Payload
+          cp -R build/sym/Release-iphoneos/SSHMonitor.app build/Payload/
+          (cd build && zip -qry "../../SSHMonitor.ipa" Payload)
+          ls -l ../SSHMonitor.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: SSHMonitor-${{ env.APP_VERSION }}-ipa
+          path: SSHMonitor.ipa
+
+      - name: Đính kèm IPA vào release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" SSHMonitor.ipa --clobber
+
+      # Chạy thử trên iPhone ảo: app phải mở được và lõi Go phải trả trang tại 127.0.0.1:8888
+      - name: Build cho simulator
+        working-directory: ios
+        run: |
+          xcodebuild -project SSHMonitor.xcodeproj -target SSHMonitor -configuration Debug \
+            -sdk iphonesimulator ARCHS=arm64 ONLY_ACTIVE_ARCH=NO SYMROOT="$PWD/build/sym" \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Chạy thử trên simulator
+        working-directory: ios
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devs = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for rt, ds in devs.items() if "iOS" in rt for d in ds if d["name"].startswith("iPhone")))')
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/sym/Debug-iphonesimulator/SSHMonitor.app
+          xcrun simctl launch "$UDID" com.daudau432.sshmonitor
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8888/ | grep -q 'SSH Monitor' && break
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:8888/ | grep -q 'SSH Monitor'
+          curl -sf http://127.0.0.1:8888/api/version
+          sleep 5
+          xcrun simctl io "$UDID" screenshot ../simulator.png
+
+      - name: Upload ảnh chụp simulator
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-screenshot
+          path: simulator.png
+          if-no-files-found: ignore

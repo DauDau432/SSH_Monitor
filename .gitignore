@@ -20,3 +20,8 @@ coverage.out
 *.tmp
 .DS_Store
 Thumbs.db
+
+# Bản iOS: lõi Go build ra và project do XcodeGen sinh (chỉ có trên macOS/CI)
+ios/build/
+ios/*.xcodeproj/
+*.ipa

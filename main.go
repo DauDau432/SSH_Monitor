@@ -9,7 +9,6 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
-	"io"
 	"io/fs"
 	"log"
 	"math"
@@ -17,19 +16,16 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/gorilla/websocket"
 	"golang.org/x/crypto/ssh"
-	"golang.org/x/sys/windows"
 )
 
 //go:embed static
@@ -2053,6 +2049,13 @@ func (app *App) SetupRoutes() http.Handler {
 		}
 		httpError(w, "Method not allowed", http.StatusMethodNotAllowed)
 	})
+	mux.HandleFunc("/api/upload-key", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			app.handleUploadKey(w, r)
+			return
+		}
+		httpError(w, "Method not allowed", http.StatusMethodNotAllowed)
+	})
 
 	// Server API routes
 	mux.HandleFunc("/api/servers/bulk", func(w http.ResponseWriter, r *http.Request) {
@@ -2304,38 +2307,17 @@ func getLegacyConfigPath() string {
 	return filepath.Join(getBaseDir(), LegacyConfigFileName)
 }
 
-// ========================== Main ==========================
+// ========================== Khởi động lõi ==========================
 
-func main() {
-	// Không có console → log ghi vào bộ nhớ để xem ở mục Logs (vẫn in ra stderr khi chạy go run)
-	log.SetOutput(io.MultiWriter(appLogs, os.Stderr))
-	log.SetFlags(log.LstdFlags | log.Lshortfile)
-
-	// Mở app lần 2 → đưa cửa sổ đang chạy lên trước thay vì chạy thêm bản nữa
-	if !acquireSingleInstance() {
-		if !focusExistingWindow() {
-			messageBox("SSH Monitor đang chạy.", windows.MB_OK|windows.MB_ICONINFORMATION)
-		}
-		return
-	}
-
-	configPath, err := getDataPath()
-	if err != nil {
-		fatal("Không xác định được thư mục AppData: %v", err)
-	}
-	// Bản cũ lưu servers.json chữ thường cạnh exe → chuyển sang kho mã hóa
-	legacyPath := getLegacyConfigPath()
-	if migrated, err := migrateLegacyConfig(legacyPath, configPath); err != nil {
-		fatal("Chuyển dữ liệu từ %s thất bại: %v", legacyPath, err)
-	} else if migrated {
-		log.Printf("Đã chuyển dữ liệu từ %s sang %s (file cũ đổi tên thành %s.bak)", legacyPath, configPath, LegacyConfigFileName)
-	}
+// startCore — nạp dữ liệu, mở server local (chỉ 127.0.0.1) và chạy giám sát.
+// Dùng chung cho bản Windows và iOS; trả về URL trang và hàm tắt.
+func startCore(configPath string) (string, func(), error) {
 	app := NewApp(configPath)
 
 	// Load cấu hình server
 	// Không chạy tiếp với config rỗng: lần lưu đầu tiên sẽ ghi đè mất toàn bộ server
 	if err := app.LoadConfig(); err != nil {
-		fatal("Config error: %v — file %s", err, configPath)
+		return "", nil, fmt.Errorf("Config error: %v — file %s", err, configPath)
 	}
 	log.Printf("SSH Monitor v%s — loaded %d servers from %s", AppVersion, len(app.config.Servers), configPath)
 
@@ -2345,10 +2327,11 @@ func main() {
 	if err != nil {
 		log.Printf("Cổng %s đang bận (%v) → dùng cổng ngẫu nhiên", ServerPort, err)
 		if ln, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
-			fatal("Không mở được cổng local: %v", err)
+			return "", nil, fmt.Errorf("Không mở được cổng local: %v", err)
 		}
 	}
-	appURL := "http://" + ln.Addr().String()
+	addr := ln.Addr().String()
+	appURL := "http://" + addr
 
 	// Khởi động WebSocket hub
 	go app.hub.Run()
@@ -2366,30 +2349,28 @@ func main() {
 		WriteTimeout: 15 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
+	// iOS có thể thu hồi socket đang nghe khi app nằm nền → Serve lỗi thì mở lại đúng địa chỉ cũ
 	go func() {
-		if err := server.Serve(ln); err != nil && err != http.ErrServerClosed {
-			fatal("Server failed: %v", err)
+		for {
+			err := server.Serve(ln)
+			if err == http.ErrServerClosed {
+				return
+			}
+			log.Printf("Server dừng: %v → mở lại", err)
+			for {
+				time.Sleep(time.Second)
+				if ln, err = net.Listen("tcp", addr); err == nil {
+					break
+				}
+			}
 		}
 	}()
 	log.Printf("Server: %s", appURL)
 
-	w := newAppWindow(appURL, filepath.Dir(configPath))
-	if w == nil {
-		fatal("Không mở được cửa sổ app: máy thiếu Microsoft Edge WebView2 Runtime.\n\nTải tại: https://go.microsoft.com/fwlink/p/?LinkId=2124703")
+	stop := func() {
+		close(app.stopCh)
+		app.StopAllAgents()
+		server.Close()
 	}
-
-	// Ctrl+C khi chạy bằng go run → đóng cửa sổ, đi tiếp phần tắt bên dưới
-	go func() {
-		sigCh := make(chan os.Signal, 1)
-		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-		<-sigCh
-		w.Close()
-	}()
-
-	w.Run() // chạy tới khi đóng cửa sổ
-
-	log.Println("Window closed, shutting down...")
-	close(app.stopCh)
-	app.StopAllAgents()
-	server.Close()
+	return appURL, stop, nil
 }
