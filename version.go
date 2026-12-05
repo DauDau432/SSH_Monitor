@@ -19,7 +19,7 @@ import (
 
 // AppVersion — Phiên bản hiện tại của ứng dụng (định dạng YYYY.M.D).
 // Mỗi lần phát hành bản mới, sửa hằng số này thành ngày phát hành.
-const AppVersion = "2026.10.7"
+const AppVersion = "2026.12.5"
 
 const (
 	// GitHubRepoOwner / GitHubRepoName — Repo nguồn để kiểm tra cập nhật

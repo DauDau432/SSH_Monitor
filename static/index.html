@@ -113,6 +113,19 @@
             flex-shrink: 0;
         }
 
+        .brand-stack {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 4px;
+            min-width: 0;
+        }
+
+        .brand-stack .app-version-chip {
+            padding: 2px 7px;
+            font-size: 0.68rem;
+        }
+
         .brand-text {
             font-size: 0.88rem;
             font-weight: 700;
@@ -326,29 +339,6 @@
         .app-version-chip.has-update:hover {
             background-color: rgba(251, 191, 36, 0.18);
         }
-
-        .btn-telegram {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 6px 12px;
-            border-radius: 6px;
-            background-color: rgba(34, 158, 217, 0.12);
-            border: 1px solid rgba(34, 158, 217, 0.45);
-            color: #4fc3f7;
-            font-family: var(--font-ui);
-            font-size: 0.78rem;
-            font-weight: 600;
-            cursor: pointer;
-            text-decoration: none;
-            white-space: nowrap;
-            transition: all 120ms ease;
-        }
-        .btn-telegram:hover {
-            background-color: rgba(34, 158, 217, 0.22);
-            color: #7dd3fc;
-        }
-        .btn-telegram svg { width: 14px; height: 14px; flex-shrink: 0; }
 
         /* Nhịp thông báo bản mới */
         @keyframes updatePulse {
@@ -634,6 +624,36 @@
             display: flex;
             align-items: center;
             gap: 10px;
+        }
+
+        /* Bộ đếm On / Off cạnh tiêu đề Servers */
+        .server-stats {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .stat-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 9px;
+            border-radius: 6px;
+            font-family: var(--font-mono);
+            font-size: 0.75rem;
+            font-weight: 700;
+            border: 1px solid var(--border-crisp);
+            background-color: var(--bg-pill);
+            color: var(--text-secondary);
+        }
+        .stat-chip.on {
+            color: #22c55e;
+            border-color: rgba(34, 197, 94, 0.45);
+            background-color: rgba(34, 197, 94, 0.1);
+        }
+        .stat-chip.off {
+            color: #ef4444;
+            border-color: rgba(239, 68, 68, 0.45);
+            background-color: rgba(239, 68, 68, 0.1);
         }
 
         /* Group Filter Bar */
@@ -1512,7 +1532,14 @@
         <aside class="workbench-sidebar">
             <div class="sidebar-brand">
                 <img class="brand-logo-icon" src="/logo.png" alt="">
-                <span class="brand-text">SSH Monitor</span>
+                <div class="brand-stack">
+                    <span class="brand-text">SSH Monitor</span>
+                    <!-- Phiên bản + báo bản mới -->
+                    <span class="app-version-chip" id="app-version-chip" title="Phiên bản hiện tại">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+                        <span id="app-version-text">v—</span>
+                    </span>
+                </div>
             </div>
 
             <!-- Sidebar Navigation: 3 Menu Chức năng -->
@@ -1595,15 +1622,6 @@
                     <div id="topbar-dashboard-actions" style="display: flex; align-items: center; gap: 8px;">
                     </div>
 
-                    <!-- Phiên bản + báo bản mới + liên hệ Telegram (luôn hiển thị) -->
-                    <span class="app-version-chip" id="app-version-chip" title="Phiên bản hiện tại">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
-                        <span id="app-version-text">v—</span>
-                    </span>
-                    <a class="btn-telegram" id="btn-telegram-contact" href="https://t.me/Daukute" target="_blank" rel="noopener noreferrer" title="Liên hệ Telegram @Daukute">
-                        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.94 4.6l-3.02 14.25c-.23 1.01-.83 1.26-1.68.78l-4.64-3.42-2.24 2.16c-.25.25-.46.46-.94.46l.33-4.72 8.6-7.77c.37-.33-.08-.52-.58-.19L8.15 13.2l-4.56-1.43c-.99-.31-1.01-.99.21-1.47l17.8-6.86c.82-.31 1.55.19 1.28 1.16z"/></svg>
-                        <span>Liên Hệ Telegram</span>
-                    </a>
                 </div>
             </header>
 
@@ -1878,8 +1896,6 @@
                 appVersionInfo = data;
                 const textEl = document.getElementById('app-version-text');
                 if (textEl) textEl.textContent = 'v' + (data.version || '—');
-                const link = document.getElementById('btn-telegram-contact');
-                if (link && data.telegram_url) link.href = data.telegram_url;
             } catch (e) {
                 /* im lặng — không ảnh hưởng chức năng chính */
             }
@@ -2227,7 +2243,7 @@
                     <h3>
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: #94a3b8;"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
                         <span>Servers</span>
-                        <span style="color: #94a3b8; font-size: 0.9rem; font-weight: 600;">(${servers.length})</span>
+                        <span class="server-stats" id="server-stats">${buildServerStatsHTML(servers)}</span>
                     </h3>
                 </div>
 
@@ -2262,6 +2278,15 @@
             area.innerHTML = html;
         }
 
+        /* Ô On / (Off nếu có) theo danh sách đang hiển thị */
+        function buildServerStatsHTML(servers) {
+            const on = servers.filter(s => s.status === 'online').length;
+            const off = servers.length - on;
+            let html = `<span class="stat-chip on" title="Đang online">On ${on}</span>`;
+            if (off > 0) html += `<span class="stat-chip off" title="Đang offline">Off ${off}</span>`;
+            return html;
+        }
+
         function buildDashboardRowHTML(s) {
             const cpu = Math.max(0, Math.min(100, s.cpu_percent || 0));
             const ram = Math.max(0, Math.min(100, s.ram_percent || 0));
@@ -2269,7 +2294,6 @@
 
             const isOnline = s.status === 'online';
             const hostLabel = s.host || '127.0.0.1';
-            const fullAddr = hostPort(hostLabel, s.port || 22);
             const groupName = s.group || 'Default';
 
             const cpuClass = cpu > 85 ? 'danger' : 'cpu';
@@ -2284,7 +2308,7 @@
                             <span class="node-dot ${isOnline ? '' : 'offline'}" title="${isOnline ? 'Online' : 'Offline'}"></span>
                             <div class="system-info">
                                 <span class="system-ip">${escapeHTML(s.label || hostLabel)}</span>
-                                <span class="system-meta">${escapeHTML(fullAddr)}</span>
+                                <span class="system-meta">${escapeHTML(hostLabel)}</span>
                             </div>
                         </div>
                     </td>
@@ -2390,6 +2414,9 @@
                 renderServersView(document.getElementById('workbench-content-area'));
                 return;
             }
+
+            const statsEl = document.getElementById('server-stats');
+            if (statsEl) statsEl.innerHTML = buildServerStatsHTML(servers);
 
             servers.forEach((s, idx) => {
                 const row = existingRows[idx];
