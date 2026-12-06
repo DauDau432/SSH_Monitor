@@ -48,6 +48,9 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
           rm -rf build/Payload && mkdir -p build/Payload
           cp -R build/sym/Release-iphoneos/SSHMonitor.app build/Payload/
+          # Ký tạm (ad-hoc) để app có sẵn chữ ký như IPA thường — công cụ ký trên iPhone sẽ ký đè lên
+          codesign --force --sign - --timestamp=none build/Payload/SSHMonitor.app
+          codesign -dv build/Payload/SSHMonitor.app
           (cd build && zip -qry "../../SSHMonitor.ipa" Payload)
           ls -l ../SSHMonitor.ipa
 
