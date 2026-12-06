@@ -55,9 +55,27 @@ MINIMAL_PLIST='<?xml version="1.0" encoding="UTF-8"?>
 </dict>
 </plist>'
 
-# $1 tên file IPA, $2 Bundle ID, $3 tên hiện trên màn hình chính, $4 go|nogo, $5 full|min (Info.plist)
+# Entitlements gắn vào chữ ký tạm (như IPA thường) — công cụ ký trên iPhone thay team của chứng chỉ vào
+TEAM=93N58FY332
+entitlements() { # $1 Bundle ID
+	cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>application-identifier</key><string>$TEAM.$1</string>
+	<key>com.apple.developer.team-identifier</key><string>$TEAM</string>
+	<key>get-task-allow</key><false/>
+	<key>keychain-access-groups</key><array><string>$TEAM.$1</string></array>
+</dict>
+</plist>
+EOF
+}
+
+# $1 tên file IPA, $2 Bundle ID, $3 tên hiện trên màn hình chính, $4 go|nogo, $5 full|min (Info.plist),
+# $6 ent|noent (entitlements), $7 số phiên bản (app = giữ như app)
 variant() {
-	local name=$1 bundle=$2 display=$3 core=$4 plist=$5
+	local name=$1 bundle=$2 display=$3 core=$4 plist=$5 ent=$6 ver=$7
 	local W="$WORK/$name"
 	echo "::group::$name"
 	mkdir -p "$W"
@@ -73,20 +91,27 @@ variant() {
 		printf '%s\n' "$MINIMAL_PLIST" > SSHMonitor/Info.plist
 	fi
 	/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $display" SSHMonitor/Info.plist
-	xcodegen generate
+	if [ "$ver" = app ]; then xcodegen generate; else APP_VERSION=$ver xcodegen generate; fi
 	xcodebuild -project SSHMonitor.xcodeproj -target SSHMonitor -configuration Release \
 		-sdk iphoneos SYMROOT="$W/sym" \
 		CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build -quiet
 	mkdir -p Payload
 	cp -R sym/Release-iphoneos/SSHMonitor.app Payload/
-	codesign --force --sign - --timestamp=none Payload/SSHMonitor.app
+	if [ "$ent" = ent ]; then
+		entitlements "$bundle" > ent.plist
+		codesign --force --sign - --timestamp=none --entitlements ent.plist Payload/SSHMonitor.app
+		codesign -d --entitlements - Payload/SSHMonitor.app
+	else
+		codesign --force --sign - --timestamp=none Payload/SSHMonitor.app
+	fi
 	zip -qry "$OUT/$name.ipa" Payload
 	cd "$IOS"
 	echo "::endgroup::"
 }
 
-variant SSHMonitor-1-doi-bundle-id      com.sshm.test1 SSHM1 go   full
-variant SSHMonitor-2-plist-toi-gian     com.sshm.test2 SSHM2 go   min
-variant SSHMonitor-3-khong-co-loi-go    com.sshm.test3 SSHM3 nogo full
-variant SSHMonitor-4-app-trong          com.sshm.test4 SSHM4 nogo min
+# Lượt 1 (bản 1–4: đổi Bundle ID, Info.plist tối giản, bỏ lõi Go, app trống) đều không cài được
+variant SSHMonitor-5-app-trong-entitlements      com.sshm.test5 SSHM5 nogo min  ent   app
+variant SSHMonitor-6-app-trong-phien-ban-1.0     com.sshm.test6 SSHM6 nogo min  noent 1.0
+variant SSHMonitor-7-app-that-entitlements       com.sshm.test7 SSHM7 go   full ent   app
+variant SSHMonitor-8-app-that-entitlements-1.0   com.sshm.test8 SSHM8 go   full ent   1.0
 ls -l "$OUT"
