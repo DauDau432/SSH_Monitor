@@ -15,10 +15,17 @@ permissions:
 
 jobs:
   ipa:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # Dùng Xcode mới nhất (bản chính thức) có trên máy — SDK iOS mới cho iPhone chạy iOS mới
+      - name: Chọn Xcode mới nhất
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -vi -e beta -e rc | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
 
       - name: Set up Go
         uses: actions/setup-go@v5
