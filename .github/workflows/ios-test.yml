@@ -1,0 +1,42 @@
+name: iOS thử cài
+
+# Chỉ chạy trên nhánh thử: build nhiều bản IPA, mỗi bản khác bản gốc một chỗ,
+# để tìm vì sao iPhone không cài được app.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios-install-test]
+
+jobs:
+  variants:
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Chọn Xcode mới nhất
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -vi -e beta -e rc | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build lõi Go (libsshcore.a)
+        run: ios/build-go.sh
+
+      - name: Build các bản thử
+        run: ios/test-variants.sh
+
+      - name: Upload các bản thử
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipa-thu-cai
+          path: ipa-test/*.ipa
